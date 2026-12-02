@@ -2,11 +2,9 @@ name: Daily ETL Pipeline (Fast)
 
 on:
   schedule:
-    # Runs 3x daily — 6 AM, 12 PM, 6 PM UTC
-    # Uses 60 of 100 NewsAPI daily requests (20 keywords x 3 runs)
-    - cron: '0 6 * * *'
+    # Runs once a day at 12 PM UTC. The free Supabase tier has a small daily
+    # disk I/O budget; more runs a day drained it and the database stalled.
     - cron: '0 12 * * *'
-    - cron: '0 18 * * *'
   workflow_dispatch:
 
 # Never run alongside another pipeline run or the health check against the same database
