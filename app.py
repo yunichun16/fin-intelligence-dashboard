@@ -358,7 +358,12 @@ def _pg_conn():
     if not h: raise RuntimeError("SUPABASE_HOST empty")
     for attempt in range(1, 3):
         try:
-            return psycopg2.connect(host=h,port=port,dbname=db,user=u,password=pw,sslmode="require",connect_timeout=15)
+            conn = psycopg2.connect(host=h,port=port,dbname=db,user=u,password=pw,sslmode="require",connect_timeout=15)
+            # The dashboard only reads. Without autocommit every query leaves the
+            # cached connection "idle in transaction", which blocks vacuum and
+            # gets the session killed by the pipeline's stale-session cleanup.
+            conn.autocommit = True
+            return conn
         except psycopg2.OperationalError:
             # A busy free-tier Supabase can be slow to accept connections
             if attempt == 2: raise
