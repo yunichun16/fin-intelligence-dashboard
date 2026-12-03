@@ -173,7 +173,8 @@ def latest_loaded_date(table):
     try:
         conn = get_pg()
         with conn.cursor() as cur:
-            cur.execute(f"SELECT MAX(date) FROM {table}")
+            # Ignore future dates: some FRED series (e.g. GDPPOT) carry projections years ahead
+            cur.execute(f"SELECT MAX(date) FROM {table} WHERE date <= CURRENT_DATE")
             latest = cur.fetchone()[0]
         conn.close()
         return latest
