@@ -5,6 +5,7 @@ Columbia University — Big Data Engineering
 """
 
 import os
+import time
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -341,18 +342,31 @@ def fig_style(fig, h=300, dark=False):
 
 
 # ── Connections ────────────────────────────────────────────────────────────────
+def _pg_settings():
+    if hasattr(st,"secrets") and "postgres" in st.secrets:
+        s = st.secrets["postgres"]
+        return str(s["host"]).strip(),int(s.get("port",5432)),str(s["dbname"]).strip(),str(s["user"]).strip(),str(s["password"]).strip()
+    from dotenv import load_dotenv; load_dotenv()
+    return os.getenv("SUPABASE_HOST","").strip(),int(os.getenv("SUPABASE_PORT","5432")),os.getenv("SUPABASE_DB","postgres"),os.getenv("SUPABASE_USER","").strip(),os.getenv("SUPABASE_PASSWORD","").strip()
+
 @st.cache_resource(show_spinner=False)
-def pg():
+def _pg_conn():
+    # Raises on failure, so a failed attempt is never cached: the next page load
+    # tries again instead of showing the same error until the app is rebooted.
     import psycopg2
+    h,port,db,u,pw = _pg_settings()
+    if not h: raise RuntimeError("SUPABASE_HOST empty")
+    for attempt in range(1, 3):
+        try:
+            return psycopg2.connect(host=h,port=port,dbname=db,user=u,password=pw,sslmode="require",connect_timeout=15)
+        except psycopg2.OperationalError:
+            # A busy free-tier Supabase can be slow to accept connections
+            if attempt == 2: raise
+            time.sleep(3)
+
+def pg():
     try:
-        if hasattr(st,"secrets") and "postgres" in st.secrets:
-            s = st.secrets["postgres"]
-            h,port,db,u,pw = str(s["host"]).strip(),int(s.get("port",5432)),str(s["dbname"]).strip(),str(s["user"]).strip(),str(s["password"]).strip()
-        else:
-            from dotenv import load_dotenv; load_dotenv()
-            h,port,db,u,pw = os.getenv("SUPABASE_HOST","").strip(),int(os.getenv("SUPABASE_PORT","5432")),os.getenv("SUPABASE_DB","postgres"),os.getenv("SUPABASE_USER","").strip(),os.getenv("SUPABASE_PASSWORD","").strip()
-        if not h: st.error("SUPABASE_HOST empty"); return None
-        return psycopg2.connect(host=h,port=port,dbname=db,user=u,password=pw,sslmode="require",connect_timeout=10)
+        return _pg_conn()
     except Exception as e:
         st.error(f"PostgreSQL failed: {e}"); return None
 
@@ -449,7 +463,7 @@ def q(sql, params=None):
             return pd.read_sql_query(sql, conn, params=params)
         except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
             # Cached connection dropped (e.g. idle timeout on the free tier) — reconnect once
-            pg.clear()
+            _pg_conn.clear()
             if attempt: st.warning(f"Query: {e}"); return pd.DataFrame()
         except Exception as e:
             try: conn.rollback()
